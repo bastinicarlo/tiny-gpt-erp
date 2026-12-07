@@ -40,34 +40,26 @@ Without position, the model sees a bag of tokens — `"Dog bites man"` and `"Man
 
 ### 3. Attention
 
-**Query, Key, Value — code example:**
+**Query, Key, Value — character-level example:**
 
-Imagine a Python function call: `result = process(data, config)`
+In the character stream `total = 1 + 2`, the closing `)` (if present) or the `2` looks back for its matching opening token. A simpler character-level case: in `return total`, the `t` in `total` looks back to the `t` in `return` — same character, same vector. Or: the `=` looks back for the variable name on its left.
 
-When the model processes the token `data` (as the *query*), it's looking for: "What variable am I passing to this function?"
+When the model processes a character as **query**, it asks "what earlier character is relevant?" The **key** of each earlier character answers "what do I offer?" The dot product scores the match. The **value** of the best match gets mixed in.
 
-- **Query** (from `data`): "I'm an argument being passed"
-- **Key** (from `process`): "I'm a function expecting arguments"
-- **Key** (from `config`): "I'm another argument"
-- **Key** (from `result`): "I'm the return value"
-
-The dot product `query · key` is high for `process` (function-argument relation), so `data` attends strongly to `process`. The **Value** of `process` (its vector containing "function name, signature, behavior") gets mixed into `data`'s representation.
-
-**Why may a token only look back, never forward?**
-This is the **causal mask** (lower-triangular matrix). During training, the target is the *next* token. If token `t` could see token `t+1`, it would trivially "cheat" by copying the answer. The mask sets future positions to `-inf` before softmax, so their attention weight becomes 0. At generation time, this ensures autoregressive (left-to-right) generation.
+**Why only look back?**
+The **causal mask** (lower-triangular) zeros out future positions before softmax. During training the target is the *next* character; seeing it would let the model cheat. At generation this ensures left-to-right autoregressive decoding.
 
 ---
 
 ### 4. The Block
 
-**What do attention and the feed-forward network each do?**
+**Attention vs. feed-forward:**
 
-- **Attention** (the "meeting"): Tokens exchange information. Each token gathers relevant context from other tokens via weighted value mixing. It's where *relations* between tokens are computed (e.g., "this `it` refers to that `invoice`").
+- **Attention** (the "meeting"): tokens exchange information — each gathers context from others via weighted value mixing. Computes relations between tokens.
+- **Feed-forward** (independent per token): a two-layer MLP (expand → ReLU → project back) that transforms each token's vector independently. Our script uses ReLU.
 
-- **Feed-Forward** (the "thinking alone"): Applied independently to each token's vector. A two-layer MLP (expand → ReLU → project back) that processes the gathered information locally. It's where the token *reasons* about what it just collected.
-
-**What is a residual connection for?**
-`x = x + sublayer(norm(x))` — the original `x` is added back. This creates a gradient highway: gradients can flow directly through the addition, bypassing the sublayer's nonlinearities. Without residuals, deep stacks (many blocks) suffer from vanishing gradients and become untrainable. LayerNorm before the sublayer (Pre-LN) stabilizes the scale of activations.
+**Residual connection:**
+`x = x + sublayer(norm(x))` — adds the input back. Creates a gradient highway so deep stacks stay trainable. Pre-LN stabilizes activation scale.
 
 ---
 
@@ -90,44 +82,41 @@ This is the **causal mask** (lower-triangular matrix). During training, the targ
 
 ### 6. Training
 
-**What does the loss measure?**
-Cross-entropy loss = `-ln p(true_next_token)`. It measures **surprise**: how "wrong" the model was.
-- `p = 1` (certain & right) → loss = 0
-- `p = 0.5` → loss ≈ 0.69
-- `p = 0.24` (our model after 2000 steps) → loss ≈ 1.44
-- Blind guessing among 99 chars (`p = 1/99`) → loss = ln(99) ≈ 4.60
+**Loss:** cross-entropy = `-ln p(true_next_char)`. Measures surprise.
+- `p = 1` → 0
+- `p = 0.5` → 0.69
+- `p = 0.24` (lecture's run after 2000 steps) → 1.44
+- Blind guess among 99 chars (`p = 1/99`) → ln(99) ≈ 4.60
 
-Training minimizes this: adjust parameters so the true next token gets higher probability.
+Training minimizes this: push probability of true next char up.
 
-**Why do we keep part of the text for validation?**
-To detect **memorization vs. learning**:
-- Both train & val loss fall → model learns generalizable patterns.
-- Train loss falls, val loss rises → model memorizes training text (overfitting).
-The 90/10 split in the exercise ensures we can monitor this.
+**Validation split (90/10):**
+- Both losses fall → learns generalizable patterns.
+- Train falls, val rises → memorizes (overfits).
+The split lets us detect this.
 
 ---
 
 ### 7. Scale
 
-**Our demo model and GPT-3 use the same building blocks. What is different?**
+**Our model vs. GPT-3 (base):**
 
-| | Our Mini Model | GPT-3 |
-|--|----------------|-------|
+| | Our Mini Model | GPT-3 (base) |
+|--|----------------|--------------|
 | Parameters | ~115k | 175B |
-| Training text | ~40 KB (one file) | ~300B tokens |
+| Training text | ~200 KB | ~300B tokens |
 | Compute | Laptop CPU, minutes | Thousands of GPUs, weeks |
-| Capability | Continues text, looks like Python | Answers questions, reasons, codes |
+| Capability | Continues text, looks like Python | Continues text |
 
-**Why can our model not answer questions?**
-It was only trained on **next-token prediction** (completion). It never saw instruction/answer pairs, never received human feedback (RLHF). It models `P(next_char | context)`, not `P(answer | question)`. It continues text statistically; it doesn't "understand" or "reason."
+**Why no questions?** Both only do next-token prediction. Answering questions needs extra instruction tuning + human feedback (RLHF) — the chat model, not the base model. Our model models `P(next_char | context)`, not `P(answer | question)`.
 
 ---
 
 ## Short Exercises (Calculator)
 
-### 1. How many tokens does `return x` have with a character tokenizer?
+### 1. Tokens in `return x` (character tokenizer)
 
-`return x` = 9 characters: `r`, `e`, `t`, `u`, `r`, `n`, ` `, `x` → **9 tokens** (including the space).
+`return x` = 8 characters: `r`, `e`, `t`, `u`, `r`, `n`, ` `, `x` → **8 tokens**.
 
 ---
 
@@ -175,9 +164,3 @@ Loss = `-ln(1/99)` = `ln(99)` ≈ **4.5951**
 So the model gives the true next token ~50% probability on average.
 
 ---
-
-## Deliverable
-
-- Written answers above (≤ 2 pages)
-- Study on your own
-- Discuss at start of next session
