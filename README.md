@@ -90,3 +90,16 @@ logits ->  softmax  ->  probabilities  ->  sample (with temperature)
 
 `SEED = 1337` is set for `random` and `torch`, so a run can be repeated. The model
 has ~115k parameters with the default settings and trains in ~2 minutes on CPU.
+
+## Experiment Results (Part 3)
+
+See `EXERCISE_SOLUTIONS.md` for full details. Summary:
+
+| Experiment | Finding |
+|------------|---------|
+| Temperature 0.3 / 0.8 / 1.5 | 0.3 = repetitive loops; 0.8 = balanced Python-like; 1.5 = chaotic |
+| Model size (1L/32D, 2L/64D, 4L/128D) | 20k / 116k / 824k params; base is CPU sweet spot |
+| Longer training (4000 steps) | Both losses fall but gap widens (0.47→0.60) → early overfitting |
+| Different text (stdlib vs ERP) | Stdlib → learns `def`, `class`, indentation; ERP would learn domain terms |
+
+Final loss after 4000 steps: **train 1.35, val 1.95** (from 4.66 start).
